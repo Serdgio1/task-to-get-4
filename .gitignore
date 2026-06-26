@@ -1,0 +1,14 @@
+build/
+cmake-build-*/
+out/
+
+*.log
+generated.log
+
+.idea/
+.vscode/
+*.user
+
+.DS_Store
+Thumbs.db
+presentation.html

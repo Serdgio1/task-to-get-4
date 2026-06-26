@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Log Searcher — исследование</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0d1117;
+  --bg2: #161b22;
+  --bg3: #21262d;
+  --border: #30363d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --blue: #388bfd;
+  --green: #56d364;
+  --purple: #bc8cff;
+  --orange: #f0883e;
+  --warn: #d29922;
+  --danger: #f85149;
+  --mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+
+html, body { height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.deck { position: fixed; inset: 0; }
+
+.slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 64px 88px 96px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(12px);
+  transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s;
+  overflow-y: auto;
+}
+
+.slide.active {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition: opacity .35s ease, transform .35s ease;
+  z-index: 2;
+}
+
+.slide-inner { width: 100%; max-width: 1080px; margin: 0 auto; }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: .72rem;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 18px;
+}
+
+h1 { font-size: 3.2rem; font-weight: 700; letter-spacing: -1px; line-height: 1.1; }
+h1 .accent { color: var(--blue); }
+h2 { font-size: 1.9rem; font-weight: 650; letter-spacing: -.4px; margin-bottom: 6px; }
+.sub { color: var(--muted); font-size: 1.02rem; margin-bottom: 28px; max-width: 760px; line-height: 1.55; }
+h3 { font-size: 1.05rem; font-weight: 600; margin-bottom: 8px; }
+p { color: var(--muted); line-height: 1.6; }
+p strong { color: var(--text); }
+code { font-family: var(--mono); font-size: .85em; background: var(--bg3); padding: 1px 6px; border-radius: 4px; color: #79c0ff; }
+
+.cover-sub { font-size: 1.25rem; color: var(--muted); max-width: 660px; margin: 24px 0 44px; line-height: 1.5; }
+
+.kpi-row { display: flex; gap: 14px; flex-wrap: wrap; }
+.kpi { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 18px 26px; min-width: 150px; flex: 1; }
+.kpi-val { font-family: var(--mono); font-size: 1.7rem; font-weight: 700; color: var(--blue); display: block; line-height: 1.1; }
+.kpi-lbl { font-size: .74rem; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; margin-top: 6px; display: block; }
+
+.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+.card.chosen { border-color: var(--green); }
+.card-tag { display: inline-block; font-size: .66rem; font-family: var(--mono); padding: 2px 8px; border-radius: 4px; background: var(--bg3); color: var(--muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.card.chosen .card-tag { background: #133a22; color: var(--green); }
+.card p { font-size: .85rem; }
+.card-complexity { font-family: var(--mono); font-size: .74rem; color: var(--muted); margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; line-height: 1.9; }
+.card-complexity b { color: var(--text); font-weight: 600; }
+
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+thead th { background: var(--bg3); color: var(--muted); font-weight: 500; text-transform: uppercase; font-size: .7rem; letter-spacing: .07em; padding: 10px 16px; text-align: right; white-space: nowrap; }
+thead th:first-child { text-align: left; }
+tbody tr { border-top: 1px solid var(--border); }
+tbody td { padding: 10px 16px; text-align: right; font-family: var(--mono); font-size: .85rem; color: var(--muted); white-space: nowrap; }
+tbody td:first-child { text-align: left; color: var(--text); font-weight: 500; font-family: var(--sans); }
+.best { color: var(--green) !important; font-weight: 700; }
+.chosen-row { background: #0f2a18; }
+
+.chart-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 26px 28px; }
+.chart-title { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 18px; }
+.chart-svg { width: 100%; overflow: visible; display: block; }
+
+.legend { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 18px; }
+.legend-item { display: flex; align-items: center; gap: 7px; font-size: .8rem; color: var(--muted); }
+.legend-dot { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
+
+.hbar-chart { display: flex; flex-direction: column; gap: 14px; }
+.hbar-row { display: flex; align-items: center; gap: 14px; }
+.hbar-label { font-family: var(--mono); font-size: .82rem; color: var(--text); width: 160px; flex-shrink: 0; text-align: right; }
+.hbar-track { flex: 1; background: var(--bg3); border-radius: 4px; height: 24px; }
+.hbar-fill { height: 100%; border-radius: 4px; }
+.hbar-val { font-family: var(--mono); font-size: .8rem; color: var(--muted); width: 100px; flex-shrink: 0; }
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.callout { background: var(--bg2); border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 0 10px 10px 0; padding: 18px 22px; margin-bottom: 22px; }
+.callout p { color: var(--text); margin: 0; font-size: 1rem; }
+
+.log-sample { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 18px 22px; font-family: var(--mono); font-size: .82rem; line-height: 2; overflow-x: auto; }
+.ts { color: #79c0ff; }
+.lv-i { color: var(--green); }
+.lv-w { color: var(--warn); }
+.lv-e { color: var(--danger); }
+.lv-d { color: var(--muted); }
+.msg { color: var(--text); }
+
+.arch-row { display: flex; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.arch-box { flex: 1; padding: 22px 20px; background: var(--bg2); }
+.arch-box + .arch-box { border-left: 1px solid var(--border); }
+.arch-box h4 { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--blue); margin-bottom: 12px; }
+.arch-box ul { list-style: none; }
+.arch-box li { color: var(--muted); line-height: 2; font-size: .85rem; }
+.arch-box li::before { content: "— "; color: var(--border); }
+
+.bullets { list-style: none; margin-top: 10px; }
+.bullets li { color: var(--muted); line-height: 2.1; }
+
+.controls { position: fixed; bottom: 22px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 16px; z-index: 50; }
+.ctrl-btn { background: var(--bg2); border: 1px solid var(--border); color: var(--text); width: 38px; height: 38px; border-radius: 8px; font-size: 1.1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background .15s; }
+.ctrl-btn:hover { background: var(--bg3); }
+.counter { font-family: var(--mono); font-size: .82rem; color: var(--muted); min-width: 64px; text-align: center; }
+
+.progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--blue); z-index: 60; transition: width .35s ease; }
+.slide-foot { position: fixed; bottom: 26px; right: 32px; font-family: var(--mono); font-size: .7rem; color: var(--border); z-index: 50; }
+
+.mt { margin-top: 22px; }
+.mt-s { margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<div class="deck" id="deck">
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">Исследование</div>
+    <h1>Log Searcher<br><span class="accent">сравнение алгоритмов индексации</span></h1>
+    <p class="cover-sub">
+      Сервис на C++17 для интерактивного поиска по большим файлам логов.
+      Четыре стратегии индексации и три способа чтения файла,
+      измеренные на реальном датасете 968 МБ из 15 миллионов строк.
+    </p>
+    <div class="kpi-row">
+      <div class="kpi"><span class="kpi-val">968 МБ</span><span class="kpi-lbl">Тестовый файл</span></div>
+      <div class="kpi"><span class="kpi-val">15 млн</span><span class="kpi-lbl">Строк логов</span></div>
+      <div class="kpi"><span class="kpi-val">31.7 с</span><span class="kpi-lbl">Построение индекса</span></div>
+      <div class="kpi"><span class="kpi-val">3.1 мс</span><span class="kpi-lbl">Поиск с фильтром</span></div>
+      <div class="kpi"><span class="kpi-val">9.5x</span><span class="kpi-lbl">Быстрее скана</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">01 — Задача</div>
+    <h2>Что делает сервис</h2>
+    <p class="sub">Логи приходят по одной записи на строку. Сервис должен отвечать на произвольные запросы по файлам, которые не помещаются в память в распарсенном виде.</p>
+    <div class="two-col">
+      <div>
+        <h3>Модель запроса</h3>
+        <p>Три независимых фильтра, комбинируемых произвольно:</p>
+        <ul class="bullets">
+          <li>— <strong>Окно по времени</strong>: от / до, UTC</li>
+          <li>— <strong>Маска уровней</strong>: INFO / WARN / ERROR / DEBUG</li>
+          <li>— <strong>Подстрока</strong>: непрерывная, без учёта регистра</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Ограничения</h3>
+        <ul class="bullets">
+          <li>— Файлы достигают гигабайтов</li>
+          <li>— Индекс хранит оффсеты, а не текст</li>
+          <li>— Построение один раз, поиск многократно</li>
+          <li>— Цель по поиску: единицы миллисекунд</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout mt" style="border-left-color:var(--blue)">
+      <p>Вопрос исследования: какая стратегия индексации и какой способ чтения файла дают наименьшую задержку поиска при приемлемом расходе памяти?</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">02 — Архитектура</div>
+    <h2>Три слоя</h2>
+    <p class="sub">Header-only HTTP-сервер перед индексом в памяти, отдающий одностраничный фронтенд.</p>
+    <div class="arch-row">
+      <div class="arch-box">
+        <h4>HTTP-сервер</h4>
+        <ul>
+          <li>cpp-httplib, header-only</li>
+          <li>shared_mutex для параллельных чтений</li>
+          <li>POST /api/upload (multipart)</li>
+          <li>POST /api/load_path (по пути)</li>
+          <li>GET /api/search</li>
+          <li>POST /api/benchmark</li>
+        </ul>
+      </div>
+      <div class="arch-box">
+        <h4>Индекс (OffsetIndex)</h4>
+        <ul>
+          <li>Упакованный массив, 17 Б на строку</li>
+          <li>Сортирован по времени (логи упорядочены)</li>
+          <li>lower_bound / upper_bound по окну</li>
+          <li>Фильтр уровня: битовая маска, без I/O</li>
+          <li>Подстрока: один seek на кандидата</li>
+        </ul>
+      </div>
+      <div class="arch-box">
+        <h4>Фронтенд</h4>
+        <ul>
+          <li>Одностраничный HTML + Alpine.js</li>
+          <li>Загрузка drag-and-drop</li>
+          <li>Выбор диапазона по времени</li>
+          <li>Чекбоксы уровней, поле подстроки</li>
+          <li>Запуск бенчмарка прямо на странице</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">03 — Формат</div>
+    <h2>Формат лога и парсер</h2>
+    <p class="sub">Метка времени ISO 8601 в фиксированных позициях, токен уровня, сообщение в кавычках. Парсер написан вручную, без регулярных выражений.</p>
+    <div class="log-sample">
+<span class="ts">2026-01-01T00:00:09Z</span> <span class="lv-i">INFO</span>  <span class="msg">"Connection established to database db-primary"</span>
+<span class="ts">2026-01-01T00:00:14Z</span> <span class="lv-e">ERROR</span> <span class="msg">"Failed to connect to upstream service: svc-auth"</span>
+<span class="ts">2026-01-01T00:00:28Z</span> <span class="lv-w">WARN</span>  <span class="msg">"Rate limit exceeded for client batch-001"</span>
+<span class="ts">2026-01-01T00:00:49Z</span> <span class="lv-i">INFO</span>  <span class="msg">"Request processed successfully in 317ms"</span>
+<span class="ts">2026-01-01T00:01:02Z</span> <span class="lv-d">DEBUG</span> <span class="msg">"Cache miss for key: session-789"</span>
+    </div>
+    <p class="mt-s" style="font-size:.92rem">
+      Парсер проверяет фиксированные позиции символов (дефисы, двоеточия, <code>T</code>, <code>Z</code>) и переводит цифры
+      арифметически, не вызывая <code>strptime</code> или <code>std::regex</code>. Вся работа идёт по <code>std::string_view</code>
+      внутрь буфера чтения, поэтому на пути построения нет аллокаций кучи на каждую строку.
+    </p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">04 — Индексация</div>
+    <h2>Четыре стратегии индексации</h2>
+    <p class="sub">Каждая балансирует память индекса против скорости поиска. Все реализованы и прогнаны в бенчмарке.</p>
+    <div class="card-grid">
+      <div class="card">
+        <div class="card-tag">базовая</div>
+        <h3>NoIndex</h3>
+        <p>Без предобработки. Каждый поиск сканирует файл построчно, останавливаясь на <code>end_ts</code>.</p>
+        <div class="card-complexity">Построение <b>O(1)</b><br>Поиск <b>O(n)</b><br>Память <b>O(1)</b></div>
+      </div>
+      <div class="card chosen">
+        <div class="card-tag">выбран по умолчанию</div>
+        <h3>OffsetIndex</h3>
+        <p>Одна упакованная запись на строку. Бинарный поиск по окну времени, битовая маска по уровню, один seek на кандидата.</p>
+        <div class="card-complexity">Построение <b>O(n)</b><br>Поиск <b>O(log n + k)</b><br>Память <b>17 Б x n</b></div>
+      </div>
+      <div class="card">
+        <div class="card-tag">разреженная</div>
+        <h3>BlockIndex</h3>
+        <p>Одна контрольная точка на 500 строк: <code>{min_ts, max_ts, offset}</code>. Seek к блоку, затем последовательный скан.</p>
+        <div class="card-complexity">Построение <b>O(n)</b><br>Поиск <b>O(log(n/B) + скан)</b><br>Память <b>24 Б x n/500</b></div>
+      </div>
+      <div class="card">
+        <div class="card-tag">новая / по уровням</div>
+        <h3>LevelPartitioned</h3>
+        <p>Отдельный сортированный массив оффсетов на каждый уровень. Поиск идёт только по нужным уровням через k-way merge.</p>
+        <div class="card-complexity">Построение <b>O(n)</b><br>Поиск <b>O(log n + k)</b><br>Память <b>16 Б x n</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">05 — Выбранное решение</div>
+    <h2>Запись индекса OffsetIndex</h2>
+    <p class="sub">Непрерывный <code>std::vector</code> из упакованных 17-байтных записей делает бинарный поиск дружелюбным к кэшу.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Поле</th><th>Тип</th><th>Размер</th><th>Назначение</th></tr></thead>
+        <tbody>
+          <tr><td>timestamp</td><td>int64_t</td><td>8 Б</td><td>unix-секунды, ключ сортировки</td></tr>
+          <tr><td>level</td><td>uint8_t</td><td>1 Б</td><td>0 INFO / 1 WARN / 2 ERROR / 3 DEBUG</td></tr>
+          <tr><td>offset</td><td>int64_t</td><td>8 Б</td><td>байтовый оффсет строки в файле</td></tr>
+          <tr class="chosen-row"><td>Итого</td><td>pragma pack 1</td><td class="best">17 Б</td><td>243 МБ на 15 млн строк</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout mt">
+      <p>Окно времени находится через <code>lower_bound</code> / <code>upper_bound</code> за O(log n). Фильтр уровня — это одна проверка битовой маски на запись без обращения к диску. Только записи, прошедшие оба фильтра, платят один <code>fseeko</code> за проверку подстроки.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">06 — Альтернативы</div>
+    <h2>BlockIndex и LevelPartitioned</h2>
+    <div class="two-col">
+      <div>
+        <h3 style="color:var(--purple)">BlockIndex — разреженные контрольные точки</h3>
+        <p>Хранит одну запись на 500 валидных строк, примерно в 500 раз компактнее OffsetIndex. Бинарный поиск находит стартовый блок, затем сканер читает последовательно до <code>end_ts</code>.</p>
+        <p class="mt-s">Он не умеет пропускать отдельные строки внутри блока, поэтому фильтр по уровню или подстроке вырождается в последовательный скан внутри каждого блока.</p>
+      </div>
+      <div>
+        <h3 style="color:var(--orange)">LevelPartitioned — массивы по уровням</h3>
+        <p>Держит четыре сортированных по времени массива оффсетов, по одному на уровень. Байт уровня неявен в разделе, поэтому запись занимает 16 байт. Запрос затрагивает только нужные разделы.</p>
+        <p class="mt-s">Для одного редкого уровня в широком окне он перебирает гораздо меньше записей, чем OffsetIndex. Многоуровневые запросы стоят небольшого k-way merge, чтобы сохранить порядок по времени.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">07 — Чтение файла</div>
+    <h2>Три способа читать файл</h2>
+    <p class="sub">Все три отдают байты одному и тому же парсеру внутри <code>OffsetIndexSearcher::build()</code>. Отличается только то, как байты поступают.</p>
+    <div class="card-grid">
+      <div class="card chosen">
+        <div class="card-tag">по умолчанию</div>
+        <h3>fread, буфер 1 МБ</h3>
+        <p><code>setvbuf</code> увеличивает буфер FILE, чтобы ядро получало крупные последовательные чтения. Оффсеты считаются через <code>strlen</code> на строку. Проще всего рассуждать о корректности.</p>
+      </div>
+      <div class="card">
+        <div class="card-tag">отображение</div>
+        <h3>mmap + memchr</h3>
+        <p>Отображает файл через <code>MAP_PRIVATE</code> и <code>madvise(SEQUENTIAL)</code>. Переводы строк ищет SIMD-ускоренный <code>memchr</code>, парсинг идёт прямо по отображённым страницам.</p>
+      </div>
+      <div class="card">
+        <div class="card-tag">блоками</div>
+        <h3>блоки по 64 КБ</h3>
+        <p>Читает блоки фиксированного размера, вручную ищет переводы строк, переносит остаток через границу блока с явной арифметикой оффсетов.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">08 — Методика</div>
+    <h2>Условия бенчмарка</h2>
+    <p class="sub">Одна машина (Apple M-series, macOS), файл прогрет в кэше ОС, лимит результата — 100 записей на запрос.</p>
+    <div class="two-col">
+      <div>
+        <h3>Что измеряется</h3>
+        <ul class="bullets">
+          <li>— Время построения и память индекса по стратегиям</li>
+          <li>— Время поиска в трёх сценариях</li>
+          <li>— Время построения всех трёх ридеров</li>
+          <li>— Масштабирование на четырёх размерах файла</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Сценарии поиска</h3>
+        <ul class="bullets">
+          <li>— <strong>Полный скан</strong>: без фильтров</li>
+          <li>— <strong>Узкое окно</strong>: первые 5% диапазона времени</li>
+          <li>— <strong>Селективный</strong>: уровень ERROR + подстрока "Failed"</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">09 — Результаты</div>
+    <h2>Построение масштабируется линейно</h2>
+    <p class="sub">Построение упирается в I/O и парсинг, стабильно ~31 МБ/с. Выбор стратегии почти не влияет на время построения.</p>
+    <div class="chart-card">
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--blue)"></div>NoIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div>OffsetIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--purple)"></div>BlockIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div>LevelPartitioned</div>
+      </div>
+      <svg id="chart-build" class="chart-svg" height="300"></svg>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">10 — Результаты</div>
+    <h2>Скорость поиска, файл 968 МБ</h2>
+    <p class="sub">Селективный запрос — там, где индексация окупается: 3.1 мс против 29.5 мс, примерно в 9.5 раза быстрее.</p>
+    <div class="chart-card">
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--blue)"></div>NoIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div>OffsetIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--purple)"></div>BlockIndex</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div>LevelPartitioned</div>
+      </div>
+      <svg id="chart-search" class="chart-svg" height="300"></svg>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">11 — Результаты</div>
+    <h2>Таблица скорости поиска</h2>
+    <p class="sub">15 млн строк, лимит 100. Зелёным отмечен лучший результат в каждом сценарии.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Индекс</th><th>Размер индекса</th><th>Полный скан</th><th>Узкое окно 5%</th><th>ERROR + "Failed"</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>NoIndex</td><td>0 Б</td><td>6.2 мс</td><td class="best">0.3 мс</td><td>29.5 мс</td></tr>
+          <tr class="chosen-row"><td>OffsetIndex</td><td>243.2 МБ</td><td class="best">0.3 мс</td><td class="best">0.3 мс</td><td class="best">3.1 мс</td></tr>
+          <tr><td>BlockIndex</td><td>703 КБ</td><td class="best">0.3 мс</td><td class="best">0.3 мс</td><td>29.5 мс</td></tr>
+          <tr><td>LevelPartitioned</td><td>228.9 МБ</td><td>0.4 мс</td><td class="best">0.3 мс</td><td class="best">3.1 мс</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-s" style="font-size:.88rem">
+      NoIndex и BlockIndex для запроса «уровень + подстрока» откатываются к последовательному скану.
+      OffsetIndex и LevelPartitioned доходят до нужных строк через индекс и совпадают на 3.1 мс.
+    </p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">12 — Результаты</div>
+    <h2>Память индекса, файл 968 МБ</h2>
+    <p class="sub">Логарифмическая шкала. BlockIndex примерно в 350 раз компактнее; LevelPartitioned экономит 6% относительно OffsetIndex, убрав байт уровня.</p>
+    <div class="chart-card">
+      <div id="mem-chart" class="hbar-chart"></div>
+    </div>
+    <div class="chart-card mt">
+      <div class="chart-title">Время построения по ридерам, файл 968 МБ</div>
+      <div id="reader-chart" class="hbar-chart"></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">13 — Анализ</div>
+    <h2>Что говорят цифры</h2>
+    <div class="callout">
+      <p><strong>Основная стоимость — всегда I/O.</strong> Все стратегии читают файл один раз на скорости ~31 МБ/с, поэтому времена построения отличаются в пределах 1%. Выбор ридера двигает построение менее чем на 3%.</p>
+    </div>
+    <div class="two-col">
+      <div>
+        <h3>Почему OffsetIndex по умолчанию</h3>
+        <p>Он выигрывает селективный запрос (3.1 мс против 29.5 мс) одним сортированным массивом, одним бинарным поиском и бесплатной проверкой битовой маски. При 243 МБ на 15 млн строк он помещается в RAM и остаётся простым: без логики слияния и без учёта по уровням.</p>
+      </div>
+      <div>
+        <h3>Когда выигрывают другие</h3>
+        <p><strong>BlockIndex</strong> использует 703 КБ вместо 243 МБ — верный выбор на хостах с дефицитом памяти или для append-only логов. <strong>LevelPartitioned</strong> повторяет скорость OffsetIndex при меньшей памяти и вырывается вперёд, когда запрашивается один редкий уровень в широком окне.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="slide-inner">
+    <div class="eyebrow">14 — Итог</div>
+    <h2>Матрица решения</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Критерий</th><th>NoIndex</th><th>OffsetIndex</th><th>BlockIndex</th><th>LevelPartitioned</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Время построения</td><td>31.98 с</td><td>31.68 с</td><td>31.66 с</td><td>31.64 с</td></tr>
+          <tr><td>Память индекса</td><td class="best">0 Б</td><td>243 МБ</td><td>703 КБ</td><td>229 МБ</td></tr>
+          <tr><td>Селективный запрос</td><td>29.5 мс</td><td class="best">3.1 мс</td><td>29.5 мс</td><td class="best">3.1 мс</td></tr>
+          <tr><td>Код поиска</td><td>простой</td><td class="best">простой</td><td>средний</td><td>k-way merge</td></tr>
+          <tr><td>Когда применять</td><td>мелкие файлы</td><td class="best">интерактивный поиск</td><td>мало памяти</td><td>запросы по редкому уровню</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout mt">
+      <p><strong>Вывод.</strong> OffsetIndex выбран по умолчанию: самый быстрый селективный поиск, простейший код, разумная память. BlockIndex и LevelPartitioned остаются под нагрузки с дефицитом памяти и с фильтром по редкому уровню.</p>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" id="prev" aria-label="Назад">&#8249;</button>
+  <div class="counter" id="counter">1 / 1</div>
+  <button class="ctrl-btn" id="next" aria-label="Вперёд">&#8250;</button>
+</div>
+<div class="slide-foot">C++17 / cpp-httplib / nlohmann/json / 968 МБ / 15 млн строк</div>
+
+<script>
+const BUILD_DATA = {
+  labels: ['3.2 МБ\n50K', '19.4 МБ\n300K', '64.5 МБ\n1M', '967.9 МБ\n15M'],
+  keys: ['noindex', 'offset', 'block', 'level'],
+  noindex: [102.8, 618.1, 2070, 31980],
+  offset: [102.8, 619.8, 2070, 31680],
+  block: [103.0, 653.5, 2090, 31660],
+  level: [101.8, 616.4, 2070, 31640],
+};
+
+const SEARCH_DATA = {
+  labels: ['Полный скан\n(без фильтров)', 'Узкое окно\n5%', 'ERROR +\n"Failed"'],
+  keys: ['noindex', 'offset', 'block', 'level'],
+  noindex: [6.2, 0.3, 29.5],
+  offset: [0.3, 0.3, 3.1],
+  block: [0.3, 0.3, 29.5],
+  level: [0.4, 0.3, 3.1],
+};
+
+const COLORS = { noindex: '#388bfd', offset: '#56d364', block: '#bc8cff', level: '#f0883e' };
+
+function drawGroupedBars(svgId, data, fmtY) {
+  const svg = document.getElementById(svgId);
+  if (!svg) {
+    return;
+  }
+  const W = svg.parentElement.clientWidth;
+  const H = parseInt(svg.getAttribute('height'));
+  const PAD = { top: 16, right: 16, bottom: 56, left: 78 };
+  const chartW = W - PAD.left - PAD.right;
+  const chartH = H - PAD.top - PAD.bottom;
+
+  const keys = data.keys;
+  const n = data.labels.length;
+  const groupW = chartW / n;
+  const barW = Math.min(groupW * 0.16, 34);
+  const gap = (groupW - barW * keys.length) / (keys.length + 1);
+  const maxVal = Math.max(...keys.flatMap(k => data[k]));
+
+  svg.setAttribute('width', W);
+  let s = `<g transform="translate(${PAD.left},${PAD.top})">`;
+
+  const ticks = 5;
+  for (let i = 0; i <= ticks; i++) {
+    const v = maxVal * i / ticks;
+    const y = chartH - (v / maxVal) * chartH;
+    s += `<line x1="0" y1="${y.toFixed(1)}" x2="${chartW}" y2="${y.toFixed(1)}" stroke="#21262d" stroke-width="1"/>`;
+    s += `<text x="-10" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#8b949e" font-size="11" font-family="monospace">${fmtY(v)}</text>`;
+  }
+
+  keys.forEach((k, ki) => {
+    data[k].forEach((val, gi) => {
+      const h = (val / maxVal) * chartH;
+      const x = gi * groupW + gap + ki * (barW + gap);
+      const y = chartH - h;
+      s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${Math.max(h, 1).toFixed(1)}" fill="${COLORS[k]}" rx="2"/>`;
+    });
+  });
+
+  data.labels.forEach((lbl, gi) => {
+    const cx = gi * groupW + groupW / 2;
+    lbl.split('\n').forEach((part, li) => {
+      s += `<text x="${cx.toFixed(1)}" y="${(chartH + 18 + li * 15).toFixed(1)}" text-anchor="middle" fill="#8b949e" font-size="12">${part}</text>`;
+    });
+  });
+
+  s += '</g>';
+  svg.innerHTML = s;
+}
+
+function fmtMs(v) {
+  if (v >= 1000) {
+    return (v / 1000).toFixed(0) + 'с';
+  }
+  return v.toFixed(0) + 'мс';
+}
+
+function drawHbar(containerId, rows) {
+  const c = document.getElementById(containerId);
+  if (!c) {
+    return;
+  }
+  const maxVal = Math.max(...rows.map(r => r.val));
+  c.innerHTML = rows.map(r => {
+    const pct = Math.max(2, (r.val / maxVal * 100)).toFixed(1);
+    return `<div class="hbar-row">
+      <div class="hbar-label">${r.label}</div>
+      <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;background:${r.color}"></div></div>
+      <div class="hbar-val">${r.display}</div>
+    </div>`;
+  }).join('');
+}
+
+function drawCharts() {
+  drawGroupedBars('chart-build', BUILD_DATA, fmtMs);
+  drawGroupedBars('chart-search', SEARCH_DATA, v => v.toFixed(0) + 'мс');
+
+  const memRows = [
+    { label: 'NoIndex', val: 1, display: '0 Б', color: '#388bfd' },
+    { label: 'BlockIndex', val: Math.log10(703 * 1024), display: '703 КБ', color: '#bc8cff' },
+    { label: 'LevelPartitioned', val: Math.log10(228.9 * 1024 * 1024), display: '228.9 МБ', color: '#f0883e' },
+    { label: 'OffsetIndex', val: Math.log10(243.2 * 1024 * 1024), display: '243.2 МБ', color: '#56d364' },
+  ];
+  drawHbar('mem-chart', memRows);
+
+  const readerRows = [
+    { label: 'chunks 64KB', val: 31.09, display: '31.09 с', color: '#bc8cff' },
+    { label: 'mmap + memchr', val: 31.53, display: '31.53 с', color: '#56d364' },
+    { label: 'fread (1MB buf)', val: 31.95, display: '31.95 с', color: '#388bfd' },
+  ];
+  drawHbar('reader-chart', readerRows);
+}
+
+const slides = Array.from(document.querySelectorAll('.slide'));
+let current = 0;
+
+function show(i) {
+  current = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((s, idx) => s.classList.toggle('active', idx === current));
+  document.getElementById('counter').textContent = (current + 1) + ' / ' + slides.length;
+  document.getElementById('progress').style.width = ((current + 1) / slides.length * 100) + '%';
+  drawCharts();
+}
+
+document.getElementById('next').addEventListener('click', () => show(current + 1));
+document.getElementById('prev').addEventListener('click', () => show(current - 1));
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+    e.preventDefault();
+    show(current + 1);
+  } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+    e.preventDefault();
+    show(current - 1);
+  } else if (e.key === 'Home') {
+    show(0);
+  } else if (e.key === 'End') {
+    show(slides.length - 1);
+  }
+});
+
+window.addEventListener('resize', drawCharts);
+show(0);
+</script>
+</body>
+</html>
